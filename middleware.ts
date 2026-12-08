@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { updateSession } from '@/lib/supabase/middleware'
+import { politicaMarco } from '@/lib/chatwoot/marco'
 
 const PUBLIC_PATHS = ['/login']
 
@@ -28,7 +29,17 @@ function verificarSecret(header: string | null): boolean {
     return mismatch === 0
 }
 
+/**
+ * Toda respuesta lleva quién puede enmarcarla (solo la app y Chatwoot),
+ * incluidas las redirecciones y las rutas abiertas.
+ */
 export async function middleware(request: NextRequest) {
+    const respuesta = await decidir(request)
+    respuesta.headers.set('Content-Security-Policy', politicaMarco(process.env.CHATWOOT_URL))
+    return respuesta
+}
+
+async function decidir(request: NextRequest): Promise<NextResponse> {
     const { pathname } = request.nextUrl
 
     if (OPEN_PATHS.some(p => pathname.startsWith(p))) {
