@@ -5,7 +5,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Almacen } from './almacen.js'
-import type { crearProveedor } from './oauth.js'
+import { cspFormulario, type crearProveedor } from './oauth.js'
 import type { ChatwootApi } from './chatwoot/api.js'
 import { esErrorDefinitivo } from './supabase-usuario.js'
 import { registrarHerramientasCobros } from './herramientas/cobros.js'
@@ -53,7 +53,7 @@ export function crearApp(d: DepsServidor) {
 
     const permitirIntento = limitador(10, 15 * 60_000)
     app.use('/conectar', (_req, res, next) => {
-        res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'")
+        res.setHeader('Content-Security-Policy', cspFormulario())
         next()
     })
     app.post('/conectar', express.urlencoded({ extended: false, limit: '16kb' }), async (req: Request, res: Response) => {
@@ -64,7 +64,7 @@ export function crearApp(d: DepsServidor) {
         }
         const r = await d.proveedor.conectar(req.body ?? {})
         if (r.tipo === 'redirigir') res.redirect(302, r.url)
-        else if (r.tipo === 'formulario') res.status(200).type('html').send(r.html)
+        else if (r.tipo === 'formulario') res.status(200).setHeader('Content-Security-Policy', r.csp).type('html').send(r.html)
         else res.status(400).type('text/plain; charset=utf-8').send(r.mensaje)
     })
 

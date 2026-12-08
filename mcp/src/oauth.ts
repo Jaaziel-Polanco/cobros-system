@@ -39,7 +39,7 @@ interface Solicitud {
 
 export type ResultadoConectar =
     | { tipo: 'redirigir'; url: string }
-    | { tipo: 'formulario'; html: string }
+    | { tipo: 'formulario'; html: string; csp: string }
     | { tipo: 'error'; mensaje: string }
 
 const VIGENCIA_FORMULARIO = 15 * 60_000
@@ -58,6 +58,17 @@ export function redirectPermitida(uri: string): boolean {
     if (u.protocol === 'https:') return HOSTS_CLAUDE.has(u.hostname) || LOOPBACK.has(u.hostname)
     if (u.protocol === 'http:') return LOOPBACK.has(u.hostname)
     return false
+}
+
+/**
+ * CSP de la pantalla de conexión. Chrome aplica form-action también a la
+ * redirección que sigue al envío del formulario: además de 'self' hay que
+ * permitir el origen del redirect (ya validado por redirectPermitida).
+ */
+export function cspFormulario(redirectUri?: string): string {
+    let destino = ''
+    try { if (redirectUri) destino = ' ' + new URL(redirectUri).origin } catch { /* sin destino extra */ }
+    return `default-src 'none'; style-src 'unsafe-inline'; form-action 'self'${destino}; frame-ancestors 'none'`
 }
 
 const escapar = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
@@ -136,7 +147,7 @@ export function crearProveedor(o: OpcionesProveedor): OAuthServerProvider & {
                 vence: Date.now() + VIGENCIA_FORMULARIO,
             })
             res.setHeader('Cache-Control', 'no-store')
-            res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'")
+            res.setHeader('Content-Security-Policy', cspFormulario(params.redirectUri))
             res.status(200).send(formulario(o.rutaConectar, solicitud, quienDe(client, params.redirectUri)))
         },
 
@@ -147,7 +158,7 @@ export function crearProveedor(o: OpcionesProveedor): OAuthServerProvider & {
                 return { tipo: 'error', mensaje: 'La solicitud venció o no es válida. Vuelve a conectar desde Claude.' }
             }
             const r = await o.iniciarSesion(email.trim().toLowerCase(), clave)
-            if (!r.ok) return { tipo: 'formulario', html: formulario(o.rutaConectar, solicitud, quienDe(cliente, s.redirectUri), r.motivo, email) }
+            if (!r.ok) return { tipo: 'formulario', html: formulario(o.rutaConectar, solicitud, quienDe(cliente, s.redirectUri), r.motivo, email), csp: cspFormulario(s.redirectUri) }
 
             const code = o.almacen.crearCodigo({
                 clientId: s.clientId, usuarioId: r.usuarioId, challenge: s.challenge,

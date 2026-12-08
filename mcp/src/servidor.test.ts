@@ -95,6 +95,26 @@ describe('servicio MCP por HTTP', () => {
         expect(r.headers.get('content-security-policy')).toContain("frame-ancestors 'none'")
     })
 
+    it('el formulario deja que el navegador vuelva a Claude tras enviarlo (form-action incluye el redirect)', async () => {
+        // Chrome aplica form-action también a la redirección que sigue al envío:
+        // con solo 'self' la vuelta a claude.ai se bloquea y la conexión se queda colgada.
+        const reg = await (await fetch(`${base}/register`, {
+            method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ redirect_uris: [REDIRECT], token_endpoint_auth_method: 'none', client_name: 'prueba' }),
+        })).json() as { client_id: string }
+        const q = new URLSearchParams({ response_type: 'code', client_id: reg.client_id, redirect_uri: REDIRECT, code_challenge: 'a'.repeat(43), code_challenge_method: 'S256' })
+        const r = await fetch(`${base}/authorize?${q}`)
+        const formAction = (csp: string | null) => /form-action ([^;]*)/.exec(csp ?? '')?.[1] ?? ''
+        expect(formAction(r.headers.get('content-security-policy'))).toContain('http://localhost:9999')
+        expect(r.headers.get('content-security-policy')).toContain("frame-ancestors 'none'")
+
+        // Con la contraseña mal se vuelve a pintar el formulario: también debe poder volver.
+        const solicitud = /name="solicitud" value="([^"]+)"/.exec(await r.text())![1].replace(/&#61;/g, '=')
+        const mal = await fetch(`${base}/conectar`, { method: 'POST', body: form({ solicitud, email: 'dueno@x.com', clave: 'mal' }) })
+        expect(mal.status).toBe(200)
+        expect(formAction(mal.headers.get('content-security-policy'))).toContain('http://localhost:9999')
+    })
+
     it('publica los metadatos OAuth del servidor y del recurso', async () => {
         const as = await (await fetch(`${base}/.well-known/oauth-authorization-server`)).json() as Record<string, unknown>
         expect(as).toMatchObject({ authorization_endpoint: `${base}/authorize`, token_endpoint: `${base}/token`, registration_endpoint: `${base}/register` })
