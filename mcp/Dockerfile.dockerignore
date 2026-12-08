@@ -1,0 +1,11 @@
+# Solo lo que necesita la imagen del MCP (contexto = raíz del repo).
+**
+!lib/**
+!mcp/package.json
+!mcp/package-lock.json
+!mcp/build.mjs
+!mcp/tsconfig.json
+!mcp/src/**
+**/*.test.ts
+**/*.test.tsx
+mcp/src/prueba
