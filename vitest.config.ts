@@ -12,6 +12,8 @@ export default defineConfig({
         include: [
             'lib/**/*.test.ts', 'lib/**/*.test.tsx',
             'app/**/*.test.ts', 'app/**/*.test.tsx',
+            // El MCP del dueño (paquete aparte en mcp/, con sus node_modules).
+            'mcp/src/**/*.test.ts',
         ],
     },
     resolve: {

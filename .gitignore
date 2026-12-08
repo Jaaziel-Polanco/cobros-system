@@ -11,6 +11,9 @@
 !.yarn/versions
 
 /ssh.txt
+/mcp/node_modules
+/mcp/dist
+/mcp/datos
 # testing
 /coverage
 

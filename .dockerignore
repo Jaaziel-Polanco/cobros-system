@@ -9,6 +9,7 @@ deploy.ini
 .cursor
 supabase
 print-agent
+mcp
 docs
 scripts
 coverage

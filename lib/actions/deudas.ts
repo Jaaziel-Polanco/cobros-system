@@ -3,6 +3,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { DeudaSchema, DeudaFormData } from '@/lib/validations/schemas'
+import { separarDeudaYConfig } from '@/lib/utils/deuda-form'
 import { calcularDiasAtraso, getEtapaCobranza } from '@/lib/utils/cobranza-engine'
 import { intentarEnvioInmediato } from '@/lib/actions/envios'
 import { hoyRD } from '@/lib/utils/fecha-rd'
@@ -69,7 +70,7 @@ export async function createDeuda(formData: DeudaFormData) {
     const supabase = await createClient()
     const validated = DeudaSchema.parse(formData)
 
-    const { configuracion, deuda } = splitDeudaConfig(validated)
+    const { configuracion, deuda } = separarDeudaYConfig(validated)
 
     if (deuda.monto_original > 0 && deuda.saldo_pendiente > deuda.monto_original) {
         throw new Error('El saldo pendiente no puede ser mayor al monto original')
@@ -109,7 +110,7 @@ export async function updateDeuda(id: string, formData: DeudaFormData) {
     const supabase = await createClient()
     const validated = DeudaSchema.parse(formData)
 
-    const { configuracion, deuda } = splitDeudaConfig(validated)
+    const { configuracion, deuda } = separarDeudaYConfig(validated)
 
     if (deuda.monto_original > 0 && deuda.saldo_pendiente > deuda.monto_original) {
         throw new Error('El saldo pendiente no puede ser mayor al monto original')
@@ -297,41 +298,4 @@ export async function getDeudasConPagosPendientes() {
         ...d,
         ultimoPago: pagosMap.get(d.id) ?? null,
     }))
-}
-
-function splitDeudaConfig(validated: DeudaFormData) {
-    const {
-        dias_antes_vencimiento,
-        frecuencia_mora_h,
-        frecuencia_recuperacion_h,
-        cuota_mensual,
-        montos_activos,
-        ...deudaFields
-    } = validated
-
-    const montoOriginal = montos_activos ? (deudaFields.monto_original ?? 0) : 0
-    const saldoPendiente = montos_activos ? (deudaFields.saldo_pendiente ?? 0) : 0
-    const tasaInteres = montos_activos ? (deudaFields.tasa_interes ?? 0) : 0
-
-    return {
-        configuracion: {
-            dias_antes_vencimiento,
-            frecuencia_mora_h,
-            frecuencia_recuperacion_h,
-        },
-        deuda: {
-            cliente_id: deudaFields.cliente_id,
-            descripcion: deudaFields.descripcion || null,
-            monto_original: montoOriginal,
-            saldo_pendiente: saldoPendiente,
-            cuota_mensual: montos_activos && cuota_mensual && cuota_mensual > 0 ? cuota_mensual : null,
-            tasa_interes: tasaInteres,
-            frecuencia_pago: deudaFields.frecuencia_pago,
-            dia_corte_2: deudaFields.frecuencia_pago === 'quincenal' ? (deudaFields.dia_corte_2 ?? null) : null,
-            fecha_corte: deudaFields.fecha_corte,
-            es_deuda_existente: deudaFields.es_deuda_existente,
-            fecha_deuda_origen: deudaFields.fecha_deuda_origen || null,
-            agente_id: deudaFields.agente_id || null,
-        },
-    }
 }

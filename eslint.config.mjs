@@ -17,6 +17,8 @@ const eslintConfig = defineConfig([
     // también el resultado solo produce avisos sobre código que nadie
     // escribe a mano.
     "print-agent/dist/**",
+    "mcp/dist/**",
+    "mcp/node_modules/**",
   ]),
   {
     // server.js es el servidor propio con el que arranca la aplicación
