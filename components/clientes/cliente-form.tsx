@@ -72,13 +72,14 @@ export function ClienteForm({ open, onClose, cliente, agentes }: ClienteFormProp
     const onSubmit = (data: ClienteFormData) => {
         startTransition(async () => {
             try {
-                if (cliente) {
-                    await updateCliente(cliente.id, data)
-                    toast.success('Cliente actualizado correctamente')
-                } else {
-                    await createCliente(data)
-                    toast.success('Cliente registrado correctamente')
+                const r = cliente ? await updateCliente(cliente.id, data) : await createCliente(data)
+                if (!r.ok) {
+                    // Teléfono ya registrado: se queda el formulario abierto
+                    // para que el agente lea de quién es el número.
+                    toast.error(r.motivo, { duration: 15_000 })
+                    return
                 }
+                toast.success(cliente ? 'Cliente actualizado correctamente' : 'Cliente registrado correctamente')
                 reset()
                 onClose()
             } catch (e: unknown) {

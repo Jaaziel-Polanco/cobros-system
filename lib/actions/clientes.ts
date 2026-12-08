@@ -3,6 +3,8 @@
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import { ClienteSchema, ClienteFormData } from '@/lib/validations/schemas'
+import type { Cliente } from '@/lib/types'
+import { leerTelefonoDuplicado, mensajeTelefonoDuplicado } from '@/lib/utils/telefono-duplicado'
 import {
     leerTodasLasFilas, encadenable, comoLote, comoConteo,
     type ConsultaEncadenable,
@@ -86,7 +88,17 @@ export async function getClienteById(id: string) {
     return data
 }
 
-export async function createCliente(formData: ClienteFormData) {
+/**
+ * Resultado de crear o editar un cliente. El teléfono repetido vuelve como
+ * VALOR y no como excepción: Next.js redacta en producción el mensaje de
+ * los errores lanzados desde una Server Action, y el agente necesita leer
+ * de quién es el número (ver lib/utils/telefono-duplicado.ts).
+ */
+export type ResultadoGuardarCliente =
+    | { ok: true; cliente: Cliente }
+    | { ok: false; motivo: string }
+
+export async function createCliente(formData: ClienteFormData): Promise<ResultadoGuardarCliente> {
     const supabase = await createClient()
     const validated = ClienteSchema.parse(formData)
 
@@ -105,12 +117,14 @@ export async function createCliente(formData: ClienteFormData) {
         .select()
         .single()
 
+    const duplicado = leerTelefonoDuplicado(error)
+    if (duplicado) return { ok: false, motivo: mensajeTelefonoDuplicado(duplicado) }
     if (error) throw new Error(error.message)
     revalidatePath('/clientes')
-    return data
+    return { ok: true, cliente: data }
 }
 
-export async function updateCliente(id: string, formData: ClienteFormData) {
+export async function updateCliente(id: string, formData: ClienteFormData): Promise<ResultadoGuardarCliente> {
     const supabase = await createClient()
     const validated = ClienteSchema.parse(formData)
 
@@ -130,10 +144,12 @@ export async function updateCliente(id: string, formData: ClienteFormData) {
         .select()
         .single()
 
+    const duplicado = leerTelefonoDuplicado(error)
+    if (duplicado) return { ok: false, motivo: mensajeTelefonoDuplicado(duplicado) }
     if (error) throw new Error(error.message)
     revalidatePath('/clientes')
     revalidatePath(`/clientes/${id}`)
-    return data
+    return { ok: true, cliente: data }
 }
 
 export async function deleteCliente(id: string) {
