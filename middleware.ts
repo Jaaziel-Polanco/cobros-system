@@ -9,7 +9,13 @@ const PUBLIC_PATHS = ['/login']
  * boleto de un cliente. `/api/print/*` se autentica por token de estación
  * dentro de su propio route handler.
  */
-const OPEN_PATHS = ['/t/', '/terminos', '/api/tickets/', '/api/print/']
+// `/chatwoot/`, `/api/chatwoot/` y el script del menú lateral se abren dentro
+// de Chatwoot y resuelven la sesión ellos mismos (SSO con la sesión de
+// Chatwoot); redirigir a /login rompería el iframe.
+const OPEN_PATHS = [
+    '/t/', '/terminos', '/api/tickets/', '/api/print/',
+    '/chatwoot/', '/api/chatwoot/', '/chatwoot-sidebar.js',
+]
 
 function verificarSecret(header: string | null): boolean {
     const expected = process.env.CRON_SECRET
