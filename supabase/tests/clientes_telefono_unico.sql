@@ -78,11 +78,12 @@ BEGIN
   END;
   ASSERT v_falla, 'Caso 5: reactivar un cliente con el número ocupado debió fallar';
 
-  -- Caso 6: los duplicados que ya existían se pueden seguir editando
-  ALTER TABLE public.clientes DISABLE TRIGGER trg_clientes_telefono_unico;
-  INSERT INTO public.clientes (nombre, apellido, telefono)
-  VALUES ('PruebaTel', 'DuplicadoViejo', '809-555-0101') RETURNING id INTO v_b;
-  ALTER TABLE public.clientes ENABLE TRIGGER trg_clientes_telefono_unico;
+  -- Caso 6: los duplicados que ya existían se pueden seguir editando.
+  -- Se fabrica uno sin ALTER TABLE: entra como simulación y luego se le
+  -- quitan las notas, que no disparan el trigger.
+  INSERT INTO public.clientes (nombre, apellido, telefono, notas)
+  VALUES ('PruebaTel', 'DuplicadoViejo', '809-555-0101', '__SIMULACION__') RETURNING id INTO v_b;
+  UPDATE public.clientes SET notas = NULL WHERE id = v_b;
   UPDATE public.clientes SET nombre = 'PruebaTel2', telefono = '809 555 0101' WHERE id = v_b;
 
   -- Caso 7: el simulador queda fuera
