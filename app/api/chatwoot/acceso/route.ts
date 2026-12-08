@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server'
-import { configChatwoot, esSesionChatwoot, verificarSesionChatwoot } from '@/lib/chatwoot/sso'
+import { CUPO_FALLOS_CHATWOOT, claveFallosChatwoot, configChatwoot, esSesionChatwoot, verificarSesionChatwoot } from '@/lib/chatwoot/sso'
 import { buscarUsuarioCobros } from '@/lib/chatwoot/usuario-cobros'
 import { crearClienteAdmin } from '@/lib/supabase/admin'
-import { ipDe, permitir } from '@/lib/api-publico/rate-limit'
+import { agotado, ipDe, permitir } from '@/lib/api-publico/rate-limit'
 
 /**
  * ¿El agente de Chatwoot tiene cuenta en cobros? Lo pregunta el script del
@@ -27,13 +27,22 @@ export async function POST(req: Request) {
     const cfg = configChatwoot()
     const no = () => NextResponse.json({ acceso: false }, { headers: cors() })
     if (!cfg) return no()
-    if (!permitir(`chatwoot-acceso:${ipDe(req)}`, 60, 10 * 60_000)) return no()
 
     const cuerpo = await req.json().catch(() => null) as { sesion?: unknown } | null
     if (!esSesionChatwoot(cuerpo?.sesion)) return no()
 
+    // Cupo de fallos (ver CUPO_FALLOS_CHATWOOT); agotado responde 429, que el
+    // menú lateral no recuerda como «sin acceso».
+    const clave = claveFallosChatwoot('acceso', cuerpo.sesion, ipDe(req))
+    if (agotado(clave, CUPO_FALLOS_CHATWOOT.limite)) {
+        return NextResponse.json({ acceso: false, motivo: 'demasiados_intentos' }, { status: 429, headers: cors() })
+    }
+
     const v = await verificarSesionChatwoot(cuerpo.sesion, cfg)
-    if (!v.ok) return no()
+    if (!v.ok) {
+        if (v.motivo !== 'error_chatwoot') permitir(clave, CUPO_FALLOS_CHATWOOT.limite, CUPO_FALLOS_CHATWOOT.ventanaMs)
+        return no()
+    }
 
     const usuario = await buscarUsuarioCobros(crearClienteAdmin(), v.email)
     return NextResponse.json({ acceso: usuario !== null }, { headers: cors() })

@@ -56,3 +56,20 @@ describe('POST /api/chatwoot/acceso', () => {
         expect(r.headers.get('access-control-allow-methods')).toContain('POST')
     })
 })
+
+describe('límite de intentos de /acceso', () => {
+    it('los fallos con un correo no le esconden el ítem a otro agente', async () => {
+        const { POST } = await import('./route')
+        vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 401 })))
+        for (let i = 0; i < 80; i++) await POST(peticion({ sesion: { ...sesion, uid: 'atacante@x.com' } }))
+        vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ email: 'ana@x.com', accounts: [{ id: 1 }] }))))
+        expect(await (await POST(peticion({ sesion }))).json()).toEqual({ acceso: true })
+    })
+
+    it('con el cupo agotado responde 429, no «sin acceso»', async () => {
+        const { POST } = await import('./route')
+        vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 401 })))
+        for (let i = 0; i < 20; i++) await POST(peticion({ sesion }))
+        expect((await POST(peticion({ sesion }))).status).toBe(429)
+    })
+})

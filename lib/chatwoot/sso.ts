@@ -86,3 +86,13 @@ export function configChatwoot(): { url: string; cuentaId: number } | null {
         return null
     }
 }
+
+/**
+ * Cupo de intentos fallidos de verificación para una sesión de Chatwoot:
+ * por correo de Chatwoot (el `uid` que trae) y por IP si hay proxy de
+ * confianza. Solo los fallos lo gastan, así que un atacante no puede dejar
+ * sin entrada a todo el equipo, ni el equipo bloquearse al entrar a la vez.
+ */
+export const CUPO_FALLOS_CHATWOOT = { limite: 20, ventanaMs: 10 * 60_000 }
+export const claveFallosChatwoot = (ruta: string, sesion: SesionChatwoot, ip: string) =>
+    `chatwoot-${ruta}:${ip}:${sesion.uid.trim().toLowerCase()}`

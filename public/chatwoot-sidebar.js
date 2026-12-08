@@ -31,7 +31,11 @@
     if (!s) return Promise.resolve(false);
     estado.acceso = fetch(ORIGEN_APP + '/api/chatwoot/acceso', {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sesion: s }),
-    }).then(function (r) { return r.json(); }).then(function (d) { return d && d.acceso === true; })
+    }).then(function (r) {
+      // Solo un "no" de verdad se recuerda; un error o un 429 se vuelve a preguntar.
+      if (!r.ok) throw new Error('acceso ' + r.status);
+      return r.json();
+    }).then(function (d) { return d && d.acceso === true; })
       .catch(function () { estado.acceso = null; return false; });
     return estado.acceso;
   }
@@ -80,7 +84,8 @@
   }
 
   function rutaSegura(ruta) {
-    return typeof ruta === 'string' && ruta.charAt(0) === '/' && ruta.charAt(1) !== '/' && ruta.charAt(1) !== '\\' ? ruta : '/dashboard';
+    // Igual que destinoSeguro (lib/chatwoot/puente.ts): sin control, espacios ni "\".
+    return typeof ruta === 'string' && ruta.charAt(0) === '/' && ruta.charAt(1) !== '/' && !/[\x00-\x20\x7f\\]/.test(ruta) ? ruta : '/dashboard';
   }
 
   function abrir(ruta) {

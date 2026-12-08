@@ -1,12 +1,13 @@
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { destinoSeguro, pedirSesionChatwoot } from './puente'
+import { destinoSeguro, entrarConChatwoot, pedirSesionChatwoot } from './puente'
 
 describe('destinoSeguro', () => {
     it('deja pasar rutas internas', () => {
         expect(destinoSeguro('/clientes/abc?x=1')).toBe('/clientes/abc?x=1')
     })
 
-    it.each(['//evil.com', 'https://evil.com', 'javascript:alert(1)', '/\\evil.com', '', null, undefined, 'clientes'])(
+    it.each(['//evil.com', 'https://evil.com', 'javascript:alert(1)', '/\\evil.com', '', null, undefined, 'clientes',
+        '/\t/evil.com', '/\n/evil.com', '/\r/evil.com', '/\t\\evil.com'])(
         'manda al dashboard cualquier otra cosa: %s',
         (d) => { expect(destinoSeguro(d)).toBe('/dashboard') },
     )
@@ -69,5 +70,50 @@ describe('pedirSesionChatwoot', () => {
         vi.advanceTimersByTime(1001)
 
         expect(await p).toBeNull()
+    })
+})
+
+describe('entrarConChatwoot', () => {
+    /** Ventana cuyo padre (Chatwoot) contesta al saludo con la sesión del agente actual. */
+    function chatwootCon(uid: string) {
+        const v = ventanaFalsa()
+        const ventana = Object.assign(v.ventana, {
+            parent: { postMessage: () => { queueMicrotask(() => v.llega(CHATWOOT, { tipo: 'cobros:puente', sesion: { ...sesion, uid } })) } },
+        })
+        return ventana as Window
+    }
+    function servidor(sesionCobros: string | null) {
+        const llamadas: string[] = []
+        vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+            llamadas.push(url)
+            if (url === '/api/chatwoot/sesion') {
+                return sesionCobros
+                    ? new Response(JSON.stringify({ usuario: { id: 'u', email: sesionCobros } }))
+                    : new Response(JSON.stringify({ usuario: null }), { status: 401 })
+            }
+            return new Response(JSON.stringify({ ok: true }))
+        }))
+        return llamadas
+    }
+    afterEach(() => { vi.unstubAllGlobals() })
+
+    it('si la sesión de cobros es del mismo agente, no vuelve a entrar', async () => {
+        const llamadas = servidor('Ana@X.com')
+        expect(await entrarConChatwoot(CHATWOOT, chatwootCon('ana@x.com'))).toBe('ok')
+        expect(llamadas).not.toContain('/api/chatwoot/sso')
+    })
+
+    it('si la sesión de cobros que quedó es de otro agente, entra con la del agente actual', async () => {
+        const llamadas = servidor('ana@x.com')
+        expect(await entrarConChatwoot(CHATWOOT, chatwootCon('beto@x.com'))).toBe('ok')
+        expect(llamadas).toContain('/api/chatwoot/sso')
+    })
+
+    it('sin respuesta de Chatwoot no se usa la sesión que haya quedado', async () => {
+        vi.useFakeTimers()
+        servidor('ana@x.com')
+        const p = entrarConChatwoot(CHATWOOT, ventanaFalsa().ventana)
+        await vi.advanceTimersByTimeAsync(5000)
+        expect(await p).toBe('sin_chatwoot')
     })
 })

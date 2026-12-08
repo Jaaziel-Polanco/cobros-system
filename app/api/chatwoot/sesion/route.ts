@@ -7,5 +7,5 @@ export async function GET() {
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return NextResponse.json({ usuario: null }, { status: 401 })
     const { data: perfil } = await supabase.from('profiles').select('full_name').eq('id', user.id).maybeSingle()
-    return NextResponse.json({ usuario: { id: user.id, nombre: perfil?.full_name ?? null } })
+    return NextResponse.json({ usuario: { id: user.id, email: user.email ?? null, nombre: perfil?.full_name ?? null } })
 }

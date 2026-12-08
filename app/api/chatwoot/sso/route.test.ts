@@ -6,6 +6,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const verifyOtp = vi.fn(async () => ({ error: null }))
+const signOut = vi.fn(async () => ({ error: null }))
 const generateLink = vi.fn(async () => ({ data: { properties: { hashed_token: 'hash-1' } }, error: null }))
 let usuario: { id: string; activo: boolean } | null = { id: 'u-1', activo: true }
 const rpc = vi.fn(async () => ({ data: usuario ? [usuario] : [], error: null }))
@@ -14,7 +15,7 @@ vi.mock('@/lib/supabase/admin', () => ({
     crearClienteAdmin: () => ({ rpc, auth: { admin: { generateLink } } }),
 }))
 vi.mock('@/lib/supabase/server', () => ({
-    createClient: async () => ({ auth: { verifyOtp } }),
+    createClient: async () => ({ auth: { verifyOtp, signOut } }),
 }))
 
 let perfil: { status: number; cuerpo?: unknown } = { status: 200, cuerpo: { email: 'Ana@X.com', accounts: [{ id: 1 }] } }
@@ -90,5 +91,41 @@ describe('POST /api/chatwoot/sso', () => {
         const { POST } = await import('./route')
 
         expect((await POST(peticion({ sesion }))).status).toBe(503)
+    })
+})
+
+describe('sesión que quedó de otro agente y límite de intentos', () => {
+    it('si se le niega la entrada, se cierra la sesión de cobros que hubiera en el iframe', async () => {
+        usuario = null
+        const { POST } = await import('./route')
+        expect((await POST(peticion({ sesion }))).status).toBe(403)
+        expect(signOut).toHaveBeenCalledWith({ scope: 'local' })
+    })
+
+    it('una sesión de Chatwoot falsa también cierra la sesión que hubiera', async () => {
+        perfil = { status: 401 }
+        const { POST } = await import('./route')
+        expect((await POST(peticion({ sesion }))).status).toBe(401)
+        expect(signOut).toHaveBeenCalledWith({ scope: 'local' })
+    })
+
+    it('las entradas buenas no gastan cupo (todo el equipo entra a la vez)', async () => {
+        const { POST } = await import('./route')
+        for (let i = 0; i < 30; i++) expect((await POST(peticion({ sesion }))).status).toBe(200)
+    })
+
+    it('los intentos fallidos con un correo no bloquean a los demás agentes', async () => {
+        const { POST } = await import('./route')
+        perfil = { status: 401 }
+        for (let i = 0; i < 30; i++) await POST(peticion({ sesion: { ...sesion, uid: 'atacante@x.com' } }))
+        perfil = { status: 200, cuerpo: { email: 'ana@x.com', accounts: [{ id: 1 }] } }
+        expect((await POST(peticion({ sesion }))).status).toBe(200)
+    })
+
+    it('demasiados fallos con el mismo correo: 429', async () => {
+        const { POST } = await import('./route')
+        perfil = { status: 401 }
+        for (let i = 0; i < 20; i++) await POST(peticion({ sesion }))
+        expect((await POST(peticion({ sesion }))).status).toBe(429)
     })
 })

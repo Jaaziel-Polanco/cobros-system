@@ -47,6 +47,16 @@ export function permitir(
 }
 
 /**
+ * ¿Ya se gastó el cupo de esta clave? No cuenta nada: sirve para cupos que
+ * solo gastan los fallos (se anotan con `permitir` cuando fallan), de modo
+ * que los aciertos nunca bloquean a nadie.
+ */
+export function agotado(clave: string, limite: number): boolean {
+    const actual = ventanas.get(clave)
+    return !!actual && actual.expira > Date.now() && actual.conteo >= limite
+}
+
+/**
  * Tope agregado, sin clave: es el freno que sobrevive a la falsificación de
  * `X-Forwarded-For` (ver `ipDe`). El cupo por IP es una cortesía para no
  * penalizar a un usuario legítimo por los demás; este es el que de verdad
