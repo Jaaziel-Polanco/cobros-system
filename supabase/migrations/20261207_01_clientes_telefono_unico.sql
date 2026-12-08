@@ -40,6 +40,7 @@ CREATE OR REPLACE FUNCTION public.normalizar_telefono(p_telefono TEXT)
 RETURNS TEXT
 LANGUAGE sql
 IMMUTABLE
+SET search_path = ''
 AS $$
     SELECT CASE WHEN length(s) >= 7 THEN s END
     FROM (
