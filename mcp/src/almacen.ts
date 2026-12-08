@@ -106,6 +106,13 @@ export function crearAlmacen(ruta: string, ahora: () => number = Date.now) {
             return f ? { clientId: f.client_id, usuarioId: f.usuario_id, expira: f.expira, resource: f.resource } : null
         },
         /** Rotación: el token de refresco usado deja de servir. */
+        /** Como tomarRefresco, pero sin gastarlo. */
+        leerRefresco(token: string, clientId: string): { usuarioId: string } | null {
+            const f = db.prepare("SELECT * FROM tokens WHERE hash = ? AND tipo = 'refresco'").get(hash(token)) as
+                { client_id: string; usuario_id: string; expira: number } | undefined
+            if (!f || f.expira <= ahora() || f.client_id !== clientId) return null
+            return { usuarioId: f.usuario_id }
+        },
         tomarRefresco(token: string, clientId: string): { usuarioId: string; resource: string | null } | null {
             const f = db.prepare("DELETE FROM tokens WHERE hash = ? AND tipo = 'refresco' RETURNING *").get(hash(token)) as
                 { client_id: string; usuario_id: string; expira: number; resource: string | null } | undefined

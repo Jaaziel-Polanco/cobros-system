@@ -46,7 +46,9 @@ export function crearSesiones(o: OpcionesSesiones) {
     })
 
     async function perfilValido(cliente: SupabaseClient, usuarioId: string): Promise<boolean> {
-        const { data } = await cliente.from('profiles').select('rol, activo').eq('id', usuarioId).single()
+        const { data, error } = await cliente.from('profiles').select('rol, activo').eq('id', usuarioId).single()
+        // Sin fila (PGRST116) = sin acceso; cualquier otro error no permite saberlo.
+        if (error && (error as { code?: string }).code !== 'PGRST116') throw new Error(`perfil: ${error.message}`)
         const p = data as { rol?: string; activo?: boolean } | null
         return p?.rol === 'admin' && p.activo === true
     }
@@ -83,23 +85,38 @@ export function crearSesiones(o: OpcionesSesiones) {
             return { ok: true, usuarioId: data.user.id }
         },
 
-        /** ¿Sigue pudiendo usar el MCP? Se llama en cada refresco del token OAuth. */
+        /**
+         * ¿Sigue pudiendo usar el MCP? Se llama en cada refresco del token OAuth.
+         * Solo responde «no» cuando es seguro (sesión revocada o inexistente,
+         * fuera de la lista, no admin o inactivo); si Supabase no responde,
+         * lanza, para no desconectar al dueño por un fallo pasajero.
+         */
         async comprobarUsuario(usuarioId: string): Promise<boolean> {
-            try {
-                const c = clientePara(usuarioId)
-                const { data, error } = await c.auth.getUser()
-                const email = data.user?.email?.toLowerCase()
-                if (error || !email || !o.correosPermitidos.has(email)) return false
-                return await perfilValido(c, usuarioId)
-            } catch {
-                return false
+            const c = clientePara(usuarioId)
+            const { data, error } = await c.auth.getUser()
+            if (error) {
+                if (esErrorDefinitivo(error)) return false
+                throw new Error(`Supabase Auth: ${error.message}`)
             }
+            const email = data.user?.email?.toLowerCase()
+            if (!email || !o.correosPermitidos.has(email)) return false
+            return await perfilValido(c, usuarioId)
         },
 
         olvidar(usuarioId: string) {
             clientes.delete(usuarioId)
         },
     }
+}
+
+/**
+ * Error de Supabase Auth que significa «esta sesión ya no vale» (y no «no
+ * pude preguntar»): sesión inexistente o un 4xx de la API de Auth.
+ */
+export function esErrorDefinitivo(e: { name?: string; status?: number }): boolean {
+    if (e.name === 'AuthSessionMissingError') return true
+    if (e.name === 'AuthRetryableFetchError') return false
+    return typeof e.status === 'number' && e.status >= 400 && e.status < 500
 }
 
 export type Sesiones = ReturnType<typeof crearSesiones>

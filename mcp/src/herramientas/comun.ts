@@ -9,6 +9,12 @@ export interface ContextoCobros {
 
 export const LECTURA = { readOnlyHint: true, destructiveHint: false, openWorldHint: false } as const
 export const ESCRITURA = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } as const
+/**
+ * Escrituras con dinero o que cambian el estado de una cuenta: el cliente MCP
+ * pide la aprobación del dueño antes de cada una (un mensaje de un cliente no
+ * debe poder registrar un pago a través del modelo).
+ */
+export const ESCRITURA_SENSIBLE = { ...ESCRITURA, destructiveHint: true } as const
 
 export function texto(valor: unknown, esError = false): CallToolResult {
     return {

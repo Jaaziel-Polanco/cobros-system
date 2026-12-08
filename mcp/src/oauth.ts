@@ -4,7 +4,7 @@ import type { AuthorizationParams, OAuthServerProvider } from '@modelcontextprot
 import type { OAuthRegisteredClientsStore } from '@modelcontextprotocol/sdk/server/auth/clients.js'
 import type { AuthInfo } from '@modelcontextprotocol/sdk/server/auth/types.js'
 import type { OAuthClientInformationFull, OAuthTokens } from '@modelcontextprotocol/sdk/shared/auth.js'
-import { InvalidGrantError, InvalidTokenError } from '@modelcontextprotocol/sdk/server/auth/errors.js'
+import { InvalidClientMetadataError, InvalidGrantError, InvalidTokenError, ServerError } from '@modelcontextprotocol/sdk/server/auth/errors.js'
 import type { Almacen } from './almacen.js'
 
 /**
@@ -22,7 +22,7 @@ export interface OpcionesProveedor {
     almacen: Almacen
     /** Valida correo y contraseña de cobros y guarda la sesión de Supabase. */
     iniciarSesion(email: string, clave: string): Promise<ResultadoInicio>
-    /** ¿Sigue pudiendo usar el MCP? (admin, activo, en la lista). */
+    /** ¿Sigue pudiendo usar el MCP? (admin, activo, en la lista). Lanza si no se puede saber (Supabase caído). */
     comprobarUsuario(usuarioId: string): Promise<boolean>
     secreto: string
     rutaConectar: string
@@ -44,9 +44,32 @@ export type ResultadoConectar =
 
 const VIGENCIA_FORMULARIO = 15 * 60_000
 
+/**
+ * A dónde puede volver el código: Claude (web/escritorio) o esta misma
+ * máquina (clientes locales). Sin esto, cualquiera registraría un cliente
+ * que vuelve a su sitio y le mandaría al dueño un enlace para «conectar».
+ */
+const HOSTS_CLAUDE = new Set(['claude.ai', 'claude.com'])
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]'])
+export function redirectPermitida(uri: string): boolean {
+    let u: URL
+    try { u = new URL(uri) } catch { return false }
+    if (u.username || u.password) return false
+    if (u.protocol === 'https:') return HOSTS_CLAUDE.has(u.hostname) || LOOPBACK.has(u.hostname)
+    if (u.protocol === 'http:') return LOOPBACK.has(u.hostname)
+    return false
+}
+
 const escapar = (s: string) => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
 
-function formulario(rutaConectar: string, solicitud: string, error?: string, email = ''): string {
+interface Quien { nombre: string; destino: string }
+const quienDe = (cliente: OAuthClientInformationFull | undefined, redirectUri: string): Quien => {
+    let destino = redirectUri
+    try { destino = new URL(redirectUri).host } catch { /* queda la URI tal cual */ }
+    return { nombre: cliente?.client_name?.trim() || 'Una aplicación sin nombre', destino }
+}
+
+function formulario(rutaConectar: string, solicitud: string, quien: Quien, error?: string, email = ''): string {
     return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Conectar con Inversiones Cordero</title>
 <style>body{font-family:system-ui,sans-serif;background:#0a0a0a;color:#eee;display:grid;place-items:center;min-height:100vh;margin:0}
@@ -55,7 +78,8 @@ input,button{font:inherit;padding:.6rem .7rem;border-radius:8px;border:1px solid
 button{background:#10b981;color:#04110c;border:0;font-weight:600;cursor:pointer}p{margin:0;font-size:.9rem;color:#aaa}.e{color:#f87171}</style></head>
 <body><form method="post" action="${escapar(rutaConectar)}">
 <h1 style="margin:0 0 .25rem;font-size:1.2rem">Conectar con Inversiones Cordero</h1>
-<p>Entra con tu usuario de cuentas por cobrar para que Claude pueda consultar y hacer cambios a tu nombre.</p>
+<p><strong style="color:#eee">${escapar(quien.nombre)}</strong> (vuelve a <strong style="color:#eee">${escapar(quien.destino)}</strong>) pide acceso a tus cuentas por cobrar y a Chatwoot, con permiso para hacer cambios a tu nombre.</p>
+<p>Si no acabas de pedir esto desde Claude, cierra esta página.</p>
 ${error ? `<p class="e">${escapar(error)}</p>` : ''}
 <input type="hidden" name="solicitud" value="${escapar(solicitud)}">
 <input name="email" type="email" placeholder="Correo" autocomplete="username" required value="${escapar(email)}">
@@ -89,6 +113,10 @@ export function crearProveedor(o: OpcionesProveedor): OAuthServerProvider & {
     const clientsStore: OAuthRegisteredClientsStore = {
         getClient: id => o.almacen.leerCliente(id) as OAuthClientInformationFull | undefined,
         registerClient: c => {
+            const uris = (c as { redirect_uris?: unknown }).redirect_uris
+            if (!Array.isArray(uris) || !uris.length || !uris.every(u => typeof u === 'string' && redirectPermitida(u))) {
+                throw new InvalidClientMetadataError('redirect_uris no permitidas: solo Claude (https://claude.ai, https://claude.com) o esta máquina (localhost)')
+            }
             const completo = c as OAuthClientInformationFull
             o.almacen.guardarCliente(completo as unknown as { client_id: string })
             return completo
@@ -109,16 +137,17 @@ export function crearProveedor(o: OpcionesProveedor): OAuthServerProvider & {
             })
             res.setHeader('Cache-Control', 'no-store')
             res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'")
-            res.status(200).send(formulario(o.rutaConectar, solicitud))
+            res.status(200).send(formulario(o.rutaConectar, solicitud, quienDe(client, params.redirectUri)))
         },
 
         async conectar({ solicitud = '', email = '', clave = '' }) {
             const s = abrir(solicitud)
-            if (!s || !o.almacen.leerCliente(s.clientId)) {
+            const cliente = s ? o.almacen.leerCliente(s.clientId) as OAuthClientInformationFull | undefined : undefined
+            if (!s || !cliente) {
                 return { tipo: 'error', mensaje: 'La solicitud venció o no es válida. Vuelve a conectar desde Claude.' }
             }
             const r = await o.iniciarSesion(email.trim().toLowerCase(), clave)
-            if (!r.ok) return { tipo: 'formulario', html: formulario(o.rutaConectar, solicitud, r.motivo, email) }
+            if (!r.ok) return { tipo: 'formulario', html: formulario(o.rutaConectar, solicitud, quienDe(cliente, s.redirectUri), r.motivo, email) }
 
             const code = o.almacen.crearCodigo({
                 clientId: s.clientId, usuarioId: r.usuarioId, challenge: s.challenge,
@@ -144,12 +173,23 @@ export function crearProveedor(o: OpcionesProveedor): OAuthServerProvider & {
         },
 
         async exchangeRefreshToken(client, refreshToken): Promise<OAuthTokens> {
-            const r = o.almacen.tomarRefresco(refreshToken, client.client_id)
-            if (!r) throw new InvalidGrantError('Token de refresco inválido')
-            if (!(await o.comprobarUsuario(r.usuarioId))) {
-                o.almacen.revocarUsuario(r.usuarioId)
+            // Primero se comprueba (sin gastar el token): si Supabase no responde,
+            // el cliente reintenta con el mismo token en vez de quedar desconectado.
+            const visto = o.almacen.leerRefresco(refreshToken, client.client_id)
+            if (!visto) throw new InvalidGrantError('Token de refresco inválido')
+            let sigue: boolean
+            try {
+                sigue = await o.comprobarUsuario(visto.usuarioId)
+            } catch (e) {
+                console.error('[mcp] no se pudo comprobar al usuario:', (e as Error).message)
+                throw new ServerError('No se pudo comprobar el acceso; intenta de nuevo en un momento')
+            }
+            if (!sigue) {
+                o.almacen.revocarUsuario(visto.usuarioId)
                 throw new InvalidGrantError('El usuario ya no tiene acceso al MCP')
             }
+            const r = o.almacen.tomarRefresco(refreshToken, client.client_id)
+            if (!r) throw new InvalidGrantError('Token de refresco inválido')
             return o.almacen.emitirTokens(client.client_id, r.usuarioId, r.resource)
         },
 

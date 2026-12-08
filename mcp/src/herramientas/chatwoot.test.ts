@@ -28,6 +28,12 @@ describe('herramientas de Chatwoot', () => {
         ]))
     })
 
+    it('enviar WhatsApp se marca como acción que pide aprobación', async () => {
+        const { client } = await conectar({})
+        const t = (await client.listTools()).tools.find(x => x.name === 'enviar_whatsapp')!
+        expect(t.annotations?.destructiveHint).toBe(true)
+    })
+
     it('las bandejas nunca muestran la configuración del proveedor (credenciales)', async () => {
         const { client } = await conectar({
             bandejas: vi.fn(async () => [{ id: 7, name: 'Cobros', channel_type: 'Channel::Whatsapp', phone_number: '+1809', provider_config: { api_key: 'SECRETO' }, message_templates: [] }]) as never,

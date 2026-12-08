@@ -140,6 +140,9 @@ export function registrarHerramientasChatwoot(server: McpServer, ctx: ContextoCh
         title: 'Enviar WhatsApp (confirmado)',
         description: 'Paso 2 de 2: envía exactamente lo de la vista previa. Úsala SOLO después de mostrarle la vista previa al dueño y de que la confirme. Cada id sirve una vez.',
         inputSchema: { vista_previa_id: z.string() },
-        annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+        // destructiveHint: el cliente MCP pide aprobación antes de usarla; el
+        // modelo podría saltarse la vista previa (p. ej. por un mensaje de un
+        // cliente con instrucciones), la aprobación del dueño no.
+        annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
     }, a => escribir(ctx, 'enviar_whatsapp', a, () => enviarPreparado({ cw, sb: ctx.sb, almacen: ctx.almacen, usuarioId: ctx.usuarioId }, a)))
 }

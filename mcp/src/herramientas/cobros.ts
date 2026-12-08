@@ -2,7 +2,7 @@ import { z } from 'zod'
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import * as L from '../cobros/lecturas.js'
 import * as E from '../cobros/escrituras.js'
-import { ESCRITURA, LECTURA, escribir, leer, type ContextoCobros } from './comun.js'
+import { ESCRITURA, ESCRITURA_SENSIBLE, LECTURA, escribir, leer, type ContextoCobros } from './comun.js'
 
 const uuid = z.string().uuid()
 const fecha = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha AAAA-MM-DD')
@@ -113,21 +113,21 @@ export function registrarHerramientasCobros(server: McpServer, ctx: ContextoCobr
             deuda_id: uuid, monto: z.number().positive(), nota: z.string().max(200).optional(),
             confirmar_repetido: z.boolean().optional().describe('Solo si de verdad es un segundo pago igual en pocos minutos'),
         },
-        annotations: ESCRITURA,
+        annotations: ESCRITURA_SENSIBLE,
     }, a => escribir(ctx, 'registrar_pago', a, () => E.registrarPago(sb, usuarioId, a)))
 
     server.registerTool('marcar_periodo_pagado', {
         title: 'Marcar período pagado',
         description: 'Marca pagado un período de la cuenta con su cuota (como el botón «Pagó» de la app).',
         inputSchema: { deuda_id: uuid, periodo: fecha.describe('Fecha de corte del período que se paga'), nota: z.string().max(200).optional(), confirmar_repetido: z.boolean().optional() },
-        annotations: ESCRITURA,
+        annotations: ESCRITURA_SENSIBLE,
     }, a => escribir(ctx, 'marcar_periodo_pagado', a, () => E.marcarPeriodoPagado(sb, usuarioId, a)))
 
     server.registerTool('cambiar_estado_cuenta', {
         title: 'Cambiar estado de cuenta',
         description: 'Saldar, cancelar o reactivar una cuenta, o pausar/reanudar sus recordatorios.',
         inputSchema: { deuda_id: uuid, accion: z.enum(['saldar', 'cancelar', 'reactivar', 'pausar', 'reanudar']) },
-        annotations: ESCRITURA,
+        annotations: ESCRITURA_SENSIBLE,
     }, a => escribir(ctx, 'cambiar_estado_cuenta', a, () => E.cambiarEstadoCuenta(sb, a)))
 
     server.registerTool('crear_cliente', {

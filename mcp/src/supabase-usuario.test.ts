@@ -5,6 +5,7 @@ import { crearSesiones } from './supabase-usuario'
 
 const SECRETO = 'secreto-de-prueba-largo-1234567890'
 type Perfil = { rol: string; activo: boolean }
+let supabaseCaido = false
 
 /** Doble mínimo de supabase-js: inicia sesión escribiendo en el storage que se le da. */
 function fabrica(perfil: Perfil, email = 'dueno@x.com') {
@@ -21,8 +22,10 @@ function fabrica(perfil: Perfil, email = 'dueno@x.com') {
                     return { data: { session, user: session.user }, error: null }
                 },
                 async getUser() {
+                    if (supabaseCaido) return { data: { user: null }, error: { name: 'AuthRetryableFetchError', message: 'fetch failed', status: 0 } }
                     const s = await st.getItem(opts.auth.storageKey)
-                    return s ? { data: { user: { id: 'u1', email } }, error: null } : { data: { user: null }, error: { message: 'no' } }
+                    return s ? { data: { user: { id: 'u1', email } }, error: null }
+                        : { data: { user: null }, error: { name: 'AuthSessionMissingError', message: 'Auth session missing!', status: 400 } }
                 },
                 async getSession() {
                     const s = await st.getItem(opts.auth.storageKey)
@@ -96,5 +99,18 @@ describe('comprobarUsuario', () => {
         await crearSesiones({ ...base, correosPermitidos: new Set(['dueno@x.com']) }).iniciarSesion('dueno@x.com', 'bien')
 
         expect(await crearSesiones({ ...base, correosPermitidos: new Set() }).comprobarUsuario('u1')).toBe(false)
+    })
+})
+
+describe('comprobarUsuario con Supabase caído', () => {
+    it('lanza en vez de decir que no tiene acceso (no se borra nada)', async () => {
+        const { sesiones, almacen } = montar()
+        await sesiones.iniciarSesion('dueno@x.com', 'bien')
+        supabaseCaido = true
+        try {
+            await expect(sesiones.comprobarUsuario('u1')).rejects.toThrow()
+        } finally { supabaseCaido = false }
+        expect(almacen.leerValor('u1', 'sesion')).not.toBeNull()
+        expect(await sesiones.comprobarUsuario('u1')).toBe(true)
     })
 })

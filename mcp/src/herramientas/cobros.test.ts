@@ -38,6 +38,15 @@ describe('herramientas de cobros', () => {
         expect(tools.find(t => t.name === 'registrar_pago')!.annotations?.readOnlyHint).toBe(false)
     })
 
+    it('pagos y cambios de estado de una cuenta piden aprobación (destructiveHint)', async () => {
+        const { client } = await conectar()
+        const tools = (await client.listTools()).tools
+        for (const n of ['registrar_pago', 'marcar_periodo_pagado', 'cambiar_estado_cuenta']) {
+            expect(tools.find(t => t.name === n)!.annotations?.destructiveHint, n).toBe(true)
+        }
+        expect(tools.find(t => t.name === 'editar_cliente')!.annotations?.destructiveHint).toBe(false)
+    })
+
     it('cada escritura deja su rastro en mcp_acciones a nombre del dueño', async () => {
         const { client, llamadas } = await conectar(l => l.op === 'rpc' ? { data: { ok: true, pago_id: 'p1', cliente_id: 'c1' }, error: null } : undefined)
 

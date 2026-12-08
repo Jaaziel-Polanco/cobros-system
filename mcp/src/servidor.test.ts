@@ -16,7 +16,7 @@ import { crearDoble } from './prueba/supabase-doble'
 
 let base = ''
 let servidor: Server
-let conSesion = true
+let conSesion: boolean | 'caida' = true
 const REDIRECT = 'http://localhost:9999/cb'
 
 beforeAll(async () => {
@@ -27,7 +27,11 @@ beforeAll(async () => {
         comprobarUsuario: async () => true,
     })
     const sb = Object.assign(crearDoble().sb, {
-        auth: { getSession: async () => ({ data: { session: conSesion ? { access_token: 'x' } : null } }) },
+        auth: {
+            getSession: async () => conSesion === 'caida'
+                ? { data: { session: null }, error: Object.assign(new Error('fetch failed'), { name: 'AuthRetryableFetchError', status: 0 }) }
+                : { data: { session: conSesion ? { access_token: 'x' } : null }, error: null },
+        },
     })
     // El puerto se conoce al escuchar; la URL pública se fija antes con un puerto reservado.
     const tmp = (await import('node:net')).createServer()
@@ -61,7 +65,36 @@ const canjear = (a: { clientId: string; code: string }, verifier: string) => fet
     method: 'POST', body: form({ grant_type: 'authorization_code', client_id: a.clientId, code: a.code, code_verifier: verifier, redirect_uri: REDIRECT }),
 })
 
+const listar = (token: string) => fetch(`${base}/mcp`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${token}` },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+})
+
 describe('servicio MCP por HTTP', () => {
+    it('Supabase caído: 503 y la conexión sigue valiendo cuando vuelve', async () => {
+        const a = await autorizar()
+        const { access_token } = await (await canjear(a, a.verifier)).json() as { access_token: string }
+        conSesion = 'caida'
+        try {
+            expect((await listar(access_token)).status).toBe(503)
+        } finally { conSesion = true }
+        expect((await listar(access_token)).status).toBe(200)
+    })
+
+    it('no registra clientes que devuelven el código a otro sitio', async () => {
+        const r = await fetch(`${base}/register`, {
+            method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ redirect_uris: ['https://evil.com/cb'], token_endpoint_auth_method: 'none', client_name: 'x' }),
+        })
+        expect(r.status).toBe(400)
+    })
+
+    it('las respuestas de /conectar no se pueden enmarcar', async () => {
+        const r = await fetch(`${base}/conectar`, { method: 'POST', body: form({ solicitud: 'x.y', email: 'a@b.c', clave: 'z' }) })
+        expect(r.headers.get('content-security-policy')).toContain("frame-ancestors 'none'")
+    })
+
     it('publica los metadatos OAuth del servidor y del recurso', async () => {
         const as = await (await fetch(`${base}/.well-known/oauth-authorization-server`)).json() as Record<string, unknown>
         expect(as).toMatchObject({ authorization_endpoint: `${base}/authorize`, token_endpoint: `${base}/token`, registration_endpoint: `${base}/register` })
